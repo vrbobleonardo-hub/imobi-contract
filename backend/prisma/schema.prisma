@@ -1,0 +1,67 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Contract {
+  id        String   @id @default(cuid())
+  titulo    String
+  endereco  String
+  tipo      String
+  status    String
+  criadoEm  DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenantId  String? // pensado para multi-tenant futuro
+}
+
+model Notification {
+  id           String   @id @default(cuid())
+  destinatario String
+  assunto      String
+  tipo         String
+  status       String
+  data         DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  tenantId     String?
+}
+
+model Inspection {
+  id            Int      @id @default(autoincrement())
+  endereco      String
+  tipo          String
+  status        String
+  data          DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  tenantId      String?
+  createdFromAi Boolean  @default(false)
+  aiSummary     String?
+  aiJson        String?
+}
+
+model Subscription {
+  id          Int      @id @default(autoincrement())
+  email       String
+  planId      String
+  status      String
+  priceCents  Int
+  currency    String
+  mpPrefId    String?
+  mpPaymentId String?
+  validUntil  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([email])
+  @@index([planId, status])
+  @@unique([mpPaymentId])
+}

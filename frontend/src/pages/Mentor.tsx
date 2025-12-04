@@ -4,6 +4,7 @@ import { sendChatMessage } from '../lib/api';
 type ChatMessage = {
   role: 'user' | 'mentor';
   text: string;
+  source?: 'gemini' | 'fallback';
 };
 
 const Mentor = () => {
@@ -18,8 +19,8 @@ const Mentor = () => {
     setInput('');
     setLoading(true);
     try {
-      const { reply } = await sendChatMessage(question, 'mentor');
-      setMessages((prev) => [...prev, { role: 'mentor', text: reply }]);
+      const { reply, source } = await sendChatMessage(question, 'mentor');
+      setMessages((prev) => [...prev, { role: 'mentor', text: reply, source }]);
     } catch (err) {
       console.error(err);
     } finally {
@@ -61,6 +62,13 @@ const Mentor = () => {
             <div key={idx} className={`message ${msg.role === 'user' ? 'user' : ''}`}>
               <strong>{msg.role === 'user' ? 'Você' : 'Mentor'}</strong>
               <div>{msg.text}</div>
+              {msg.role === 'mentor' && (
+                <div className="helper">
+                  {msg.source === 'gemini'
+                    ? 'Resposta gerada pela IA (Gemini).'
+                    : 'Resposta genérica do sistema (sem consulta à IA).'}
+                </div>
+              )}
             </div>
           ))}
           {messages.length === 0 && <div className="helper">Sem mensagens ainda.</div>}

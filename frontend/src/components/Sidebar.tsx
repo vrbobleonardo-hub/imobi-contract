@@ -1,4 +1,4 @@
-import { Page } from '../App';
+import { Page } from '../ShellApp';
 
 type Props = {
   activePage: Page;

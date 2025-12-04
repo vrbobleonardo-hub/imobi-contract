@@ -5,7 +5,17 @@ import {
   generateInspectionDraft,
   getDashboardSummary,
   getInspections,
+  analyzeInspectionWithImages,
+  InspectionVisionResponse,
 } from '../lib/api';
+
+type LocalInspectionPhoto = {
+  id: string;
+  file: File;
+  ambiente: string;
+  nota: string;
+  previewUrl: string;
+};
 
 const statusOptions = [
   { value: 'todos', label: 'Todos os Status' },
@@ -23,6 +33,8 @@ const typeOptions = [
 const Inspections = () => {
   const [inspections, setInspections] = useState<Inspection[]>([]);
   const [loading, setLoading] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('todos');
   const [tipo, setTipo] = useState('todos');
@@ -39,6 +51,8 @@ const Inspections = () => {
     tipo: 'entrada',
     status: 'pendente',
   });
+  const [photos, setPhotos] = useState<LocalInspectionPhoto[]>([]);
+  const [visionResult, setVisionResult] = useState<InspectionVisionResponse | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -98,6 +112,78 @@ const Inspections = () => {
     ],
     [summary]
   );
+
+  const handleFilesChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const newItems: LocalInspectionPhoto[] = Array.from(files).map((file, idx) => ({
+      id: `${Date.now()}-${idx}`,
+      file,
+      ambiente: '',
+      nota: '',
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setPhotos((prev) => [...prev, ...newItems]);
+  };
+
+  const updatePhoto = (id: string, data: Partial<LocalInspectionPhoto>) => {
+    setPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, ...data } : p)));
+  };
+
+  const removePhoto = (id: string) => {
+    setPhotos((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const handleAnalyze = async () => {
+    if (!form.endereco || !form.tipo || photos.length === 0) return;
+    setAnalyzing(true);
+    setError(null);
+    try {
+      const res = await analyzeInspectionWithImages({
+        endereco: form.endereco,
+        tipo: form.tipo,
+        observacoes: iaDescription || undefined,
+        fotos: photos.map((p) => ({
+          file: p.file,
+          ambiente: p.ambiente,
+          nota: p.nota,
+        })),
+      });
+      setVisionResult(res);
+      console.log('INSPECTION AI RESULT =>', res);
+    } catch (err) {
+      setError((err as Error).message);
+      console.error(err);
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleSaveInspectionFromVision = async () => {
+    if (!visionResult) {
+      alert('Nenhuma análise de IA encontrada. Gere a análise antes de salvar.');
+      return;
+    }
+    if (!form.endereco || !form.tipo) return;
+    try {
+      const created = await createInspection({
+        endereco: form.endereco,
+        tipo: form.tipo,
+        status: 'pendente',
+        data: new Date().toISOString(),
+        createdFromAi: true,
+        aiSummary: visionResult.laudoGeral,
+        aiJson: visionResult,
+      });
+      setInspections((prev) => [...prev, created]);
+      alert('Vistoria criada com base na análise da IA.');
+      setPhotos([]);
+      setVisionResult(null);
+    } catch (err) {
+      alert('Não foi possível salvar a vistoria.');
+      console.error(err);
+    }
+  };
 
   return (
     <section className="page">
@@ -186,6 +272,7 @@ const Inspections = () => {
                 </div>
                 <div>
                   <span className="pill amber">{i.status}</span>
+                  {i.createdFromAi && <span className="pill" style={{ marginLeft: 8 }}>IA</span>}
                 </div>
                 <div>{new Date(i.data).toLocaleDateString()}</div>
               </div>
@@ -270,6 +357,206 @@ const Inspections = () => {
           </form>
         </div>
       )}
+
+      {/* Nova seção: IA com fotos */}
+      <div className="card" style={{ display: 'grid', gap: 12 }}>
+        <div className="header">
+          <div>
+            <h2>Nova Vistoria com IA (fotos)</h2>
+            <p className="subtitle">
+              Envie fotos dos ambientes e deixe a IA descrever danos e gerar um laudo inicial.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid" style={{ gap: 10 }}>
+          <div className="input">
+            <label>Endereço</label>
+            <input
+              value={form.endereco}
+              onChange={(e) => setForm((p) => ({ ...p, endereco: e.target.value }))}
+              placeholder="Rua, número, bairro"
+            />
+          </div>
+          <div className="input">
+            <label>Tipo</label>
+            <select
+              value={form.tipo}
+              onChange={(e) => setForm((p) => ({ ...p, tipo: e.target.value }))}
+            >
+              <option value="entrada">Entrada</option>
+              <option value="saída">Saída</option>
+              <option value="cautelar">Cautelar</option>
+            </select>
+          </div>
+          <div className="input">
+            <label>Observações (opcional)</label>
+            <textarea
+              value={iaDescription}
+              onChange={(e) => setIaDescription(e.target.value)}
+              placeholder="Ex.: mancha perto do rodapé da cozinha, verificar pintura da suíte..."
+            />
+          </div>
+        </div>
+
+        <div className="input">
+          <label>Fotos da vistoria</label>
+          <input type="file" multiple accept="image/*" onChange={handleFilesChange} />
+        </div>
+
+        {photos.length > 0 && (
+          <div className="dash-grid-2">
+            {photos.map((p, idx) => (
+              <div key={p.id} className="dash-metric-card" style={{ gap: 8 }}>
+                <img
+                  src={p.previewUrl}
+                  alt={`foto-${idx}`}
+                  style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 12 }}
+                />
+                <div className="input">
+                  <label>Ambiente</label>
+                  <select
+                    value={p.ambiente}
+                    onChange={(e) => updatePhoto(p.id, { ambiente: e.target.value })}
+                  >
+                    <option value="">Selecione</option>
+                    <option>Sala</option>
+                    <option>Cozinha</option>
+                    <option>Suíte 1</option>
+                    <option>Quarto 1</option>
+                    <option>Banheiro social</option>
+                    <option>Área de serviço</option>
+                    <option>Corredor</option>
+                    <option>Varanda</option>
+                    <option>Garagem</option>
+                    <option>Outro</option>
+                  </select>
+                </div>
+                <div className="input">
+                  <label>Nota do corretor</label>
+                  <input
+                    value={p.nota}
+                    onChange={(e) => updatePhoto(p.id, { nota: e.target.value })}
+                    placeholder="Ex.: mancha perto do rodapé"
+                  />
+                </div>
+                <button className="btn ghost" onClick={() => removePhoto(p.id)}>
+                  Remover foto
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button
+          className="btn primary"
+          onClick={handleAnalyze}
+          disabled={analyzing || !form.endereco || !form.tipo || photos.length === 0}
+        >
+          {analyzing ? 'Analisando fotos com IA...' : 'Analisar fotos com IA'}
+        </button>
+        {error && <p style={{ color: '#f87171' }}>{error}</p>}
+
+        {visionResult && (
+          <div className="card" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+            <div className="header">
+              <div>
+                <h3>Laudo geral da vistoria (IA)</h3>
+                <p className="subtitle">
+                  {visionResult.source === 'gemini'
+                    ? 'Analisado pela IA (Gemini)'
+                    : 'Resposta genérica (sem IA ativa de visão)'}
+                </p>
+                {visionResult.debugReason && visionResult.source === 'fallback' && (
+                  <p className="subtitle" style={{ color: '#f97316' }}>
+                    Motivo técnico: {visionResult.debugReason}
+                  </p>
+                )}
+              </div>
+            </div>
+            <p style={{ whiteSpace: 'pre-wrap' }}>{visionResult.laudoGeral}</p>
+
+            <div style={{ marginTop: 12 }}>
+              <h4>Análise por foto</h4>
+              <div className="dash-grid-2">
+                {visionResult.fotos.map((foto) => {
+                  const preview = photos.find((p) => p.id === foto.fotoId || p.file.name === foto.fotoId)?.previewUrl;
+                  return (
+                    <div key={foto.fotoId} className="dash-metric-card" style={{ gap: 8 }}>
+                      {preview && (
+                        <img
+                          src={preview}
+                          alt={`foto-${foto.fotoId}`}
+                          style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 12 }}
+                        />
+                      )}
+                      <div>
+                        <strong>{foto.ambiente || 'Ambiente'}</strong>
+                        <p className="dash-metric-sub">{foto.descricao}</p>
+                      </div>
+                      {foto.danos.length > 0 && (
+                        <div className="list" style={{ marginTop: 6 }}>
+                          {foto.danos.map((dano, idx) => (
+                            <div
+                              key={idx}
+                              style={{
+                                border: '1px solid #e2e8f0',
+                                borderRadius: 10,
+                                padding: 8,
+                                background: '#fff',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <span style={{ fontWeight: 700 }}>{dano.tipo}</span>
+                                <span
+                                  className={`pill ${
+                                    dano.severidade === 'grave'
+                                      ? 'amber'
+                                      : dano.severidade === 'moderado'
+                                      ? 'gray'
+                                      : 'green'
+                                  }`}
+                                >
+                                  {dano.severidade}
+                                </span>
+                              </div>
+                              <div className="dash-metric-sub">{dano.descricao}</div>
+                              <div className="dash-metric-sub" style={{ marginTop: 4 }}>
+                                Ação: {dano.acaoRecomendada}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <button
+                        className="btn ghost"
+                        onClick={() =>
+                          navigator.clipboard.writeText(
+                            `${foto.ambiente}\n${foto.descricao}\n${foto.danos
+                              .map(
+                                (d) =>
+                                  `- ${d.tipo} (${d.severidade}): ${d.descricao}. Recom: ${d.acaoRecomendada}`
+                              )
+                              .join('\n')}`
+                          )
+                        }
+                      >
+                        Copiar texto desta foto
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ marginTop: 12 }}>
+              <button className="btn accent" onClick={handleSaveInspectionFromVision}>
+                Salvar vistoria
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 };

@@ -1,144 +1,192 @@
 import { useEffect, useMemo, useState } from 'react';
-import { getContracts, getDashboardSummary, getNotifications, Contract, Notification } from '../lib/api';
-import { Page } from '../App';
+import {
+  getContracts,
+  getDashboardSummary,
+  getNotifications,
+  Contract,
+  Notification,
+  DashboardSummary,
+} from '../lib/api';
+import { Page } from '../ShellApp';
 
 type Props = {
   onNavigate: (page: Page) => void;
 };
 
 const Dashboard = ({ onNavigate }: Props) => {
-  const [summary, setSummary] = useState({
-    totalContracts: 0,
-    activeContracts: 0,
-    reviewingContracts: 0,
-    pendingNotifications: 0,
-    totalInspections: 0,
-    pendingInspections: 0,
-  });
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [notificationStats, setNotificationStats] = useState({ sentLast30: 0, pendingDrafts: 0 });
   const [recentContracts, setRecentContracts] = useState<Contract[]>([]);
-  const [pendingNotifications, setPendingNotifications] = useState<Notification[]>([]);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    getDashboardSummary().then(setSummary).catch(() => {});
-    getContracts().then((c) => setRecentContracts(c.slice(-3).reverse())).catch(() => {});
-    getNotifications({ status: 'pendente' })
-      .then((n) => setPendingNotifications(n.slice(-3).reverse()))
-      .catch(() => {});
+    const load = async () => {
+      setLoading(true);
+      try {
+        const [sum, notifications, contracts] = await Promise.all([
+          getDashboardSummary(),
+          getNotifications(),
+          getContracts(),
+        ]);
+
+        setSummary(sum);
+
+        // Notificações: enviados últimos 30 dias e pendentes
+        const now = new Date();
+        const days30Ago = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+        const sentLast30 = notifications.filter(
+          (n) => n.status === 'enviado' && new Date(n.data) >= days30Ago
+        ).length;
+        const pendingDrafts = notifications.filter((n) => n.status === 'pendente').length;
+        setNotificationStats({ sentLast30, pendingDrafts });
+
+        // Contratos recentes
+        const orderedContracts = [...contracts].sort(
+          (a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime()
+        );
+        setRecentContracts(orderedContracts.slice(0, 5));
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    load();
   }, []);
 
-  const metricCards = useMemo(
-    () => [
-      { title: 'Contratos cadastrados', value: summary.totalContracts },
-      { title: 'Contratos ativos', value: summary.activeContracts },
-      { title: 'Em revisão', value: summary.reviewingContracts },
-      { title: 'Notificações pendentes', value: summary.pendingNotifications },
-    ],
-    [summary]
-  );
-
-  const quickActions = [
-    { title: 'Consulta com IA', desc: 'Tire dúvidas jurídicas', action: () => onNavigate('mentor') },
-    { title: 'Meus Contratos', desc: 'Gerenciar contratos', action: () => onNavigate('contracts') },
-    { title: 'Notificações', desc: 'Cartas e cobranças', action: () => onNavigate('notifications') },
-  ];
+  const inspectionCompleted = useMemo(() => {
+    if (!summary) return 0;
+    return summary.totalInspections - summary.pendingInspections;
+  }, [summary]);
 
   return (
     <section className="page">
-      <div className="header">
+      <div className="dashboard-header">
         <div>
-          <h1>Bom dia 👋</h1>
-          <p className="subtitle">Aqui está o resumo dos seus contratos</p>
+          <h1>Dashboard</h1>
+          <p className="subtitle">Visão geral do sistema</p>
         </div>
-        <button className="btn accent" onClick={() => onNavigate('mentor')}>
-          Nova Consulta IA
+        <button className="btn btn-ia-top" onClick={() => onNavigate('mentor')}>
+          Chat IA
         </button>
       </div>
 
-      <div className="grid metrics">
-        {metricCards.map((m) => (
-          <div key={m.title} className="card">
-            <p className="card-muted">{m.title}</p>
-            <h2 style={{ margin: '6px 0 0', fontSize: 26 }}>{m.value}</h2>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid quick">
-        {quickActions.map((a) => (
-          <div key={a.title} className="card" style={{ cursor: 'pointer' }} onClick={a.action}>
-            <h3 className="card-title">{a.title}</h3>
-            <p className="card-muted">{a.desc}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="card">
-        <div className="header" style={{ marginBottom: 10 }}>
+      {/* Seção Contratos */}
+      <div className="dashboard-section">
+        <div className="dash-section-head">
           <div>
-            <p className="section-title">Contratos recentes</p>
-            <p className="section-subtitle">Últimos contratos criados</p>
-          </div>
-          <div className="actions">
-            <button className="btn ghost" onClick={() => onNavigate('contracts')}>
-              Ver todos
-            </button>
-            <button className="btn primary" onClick={() => onNavigate('contracts')}>
-              Criar contrato
-            </button>
+            <h3 className="dash-section-title">Contratos</h3>
+            <p className="dash-section-sub">Monitoramento rápido dos contratos</p>
           </div>
         </div>
-        {recentContracts.length === 0 ? (
-          <div className="empty">
-            Nenhum contrato ainda.
-            <div style={{ marginTop: 8 }}>
-              <button className="btn primary" onClick={() => onNavigate('contracts')}>
-                Criar primeiro
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="list">
-            {recentContracts.map((c) => (
-              <div key={c.id} className="table-small-row">
-                <div>
-                  <strong>{c.titulo}</strong>
-                  <div className="helper">{c.endereco}</div>
-                </div>
-                <span className="pill green">{c.status}</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="dash-grid-2">
+          <DashMetricCard
+            label="Ativos"
+            value={summary?.activeContracts ?? 0}
+            sub="contratos assinados"
+          />
+          <DashMetricCard label="Vencendo" value={0} sub="próximos 30 dias" todo />
+          <DashMetricCard
+            label="Em Revisão"
+            value={summary?.reviewingContracts ?? 0}
+            sub="aguardando análise"
+          />
+          <DashMetricCard label="Alto Risco" value={0} sub="cláusulas críticas" todo />
+        </div>
       </div>
 
-      <div className="card">
-        <div className="header" style={{ marginBottom: 10 }}>
+      {/* Seção Vistorias */}
+      <div className="dashboard-section">
+        <div className="dash-section-head">
           <div>
-            <p className="section-title">Notificações pendentes</p>
-            <p className="section-subtitle">Tarefas que precisam de envio</p>
+            <h3 className="dash-section-title">Vistorias</h3>
+            <p className="dash-section-sub">Acompanhe as vistorias em andamento</p>
           </div>
-          <button className="btn primary" onClick={() => onNavigate('notifications')}>
-            Gerar notificação
+        </div>
+        <div className="dash-grid-2">
+          <DashMetricCard
+            label="Pendentes"
+            value={summary?.pendingInspections ?? 0}
+            sub="aguardando análise"
+          />
+          <DashMetricCard label="Concluídas" value={inspectionCompleted} sub="últimos 30 dias" />
+        </div>
+        <div className="dash-cta-vistoria" onClick={() => onNavigate('inspections')}>
+          <div>
+            <h4>Nova Vistoria</h4>
+            <p>Criar laudo com fotos</p>
+          </div>
+          <div className="dash-cta-icon">→</div>
+        </div>
+      </div>
+
+      {/* Seção Notificações */}
+      <div className="dashboard-section">
+        <div className="dash-section-head">
+          <div>
+            <h3 className="dash-section-title">Notificações</h3>
+            <p className="dash-section-sub">Status de envios e rascunhos</p>
+          </div>
+        </div>
+        <div className="dash-grid-2">
+          <div className="dash-quick-card">
+            <h4>Enviadas</h4>
+            <p className="dash-metric-value">{notificationStats.sentLast30}</p>
+            <p className="dash-metric-sub">últimos 30 dias</p>
+          </div>
+          <div className="dash-quick-card">
+            <h4>Pendentes</h4>
+            <p className="dash-metric-value">{notificationStats.pendingDrafts}</p>
+            <p className="dash-metric-sub">rascunhos</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Seção Ações Rápidas */}
+      <div className="dashboard-section">
+        <div className="dash-section-head">
+          <div>
+            <h3 className="dash-section-title">Ações rápidas</h3>
+            <p className="dash-section-sub">Atalhos para fluxos principais</p>
+          </div>
+        </div>
+        <div className="dash-quick-grid">
+          <QuickCard title="Consultar IA" onClick={() => onNavigate('mentor')} />
+          <QuickCard title="Nova Vistoria" onClick={() => onNavigate('inspections')} />
+          <QuickCard
+            title="Nova Rescisão"
+            onClick={() => onNavigate('notifications')}
+            todo
+          />
+          <QuickCard title="Notificação" onClick={() => onNavigate('notifications')} />
+        </div>
+      </div>
+
+      {/* Contratos Recentes */}
+      <div className="dashboard-section">
+        <div className="dash-section-head">
+          <h3 className="dash-section-title">Contratos Recentes</h3>
+          <button className="btn ghost" onClick={() => onNavigate('contracts')}>
+            Ver todos
           </button>
         </div>
-        {pendingNotifications.length === 0 ? (
-          <div className="empty">
-            Nenhuma notificação.
-            <div style={{ marginTop: 8 }}>
-              <button className="btn primary" onClick={() => onNavigate('notifications')}>
-                Gerar notificação
-              </button>
-            </div>
+        {loading && <p className="muted">Carregando...</p>}
+        {!loading && recentContracts.length === 0 && (
+          <div className="dash-empty">
+            <div style={{ fontSize: 28 }}>📄</div>
+            <p>Nenhum contrato</p>
           </div>
-        ) : (
-          <div className="list">
-            {pendingNotifications.map((n) => (
-              <div key={n.id} className="table-small-row">
+        )}
+        {!loading && recentContracts.length > 0 && (
+          <div className="dash-recent-list">
+            {recentContracts.map((c) => (
+              <div key={c.id} className="dash-recent-item">
                 <div>
-                  <strong>{n.assunto}</strong>
-                  <div className="helper">Destinatário: {n.destinatario}</div>
+                  <strong>{c.titulo}</strong>
+                  <div className="dash-recent-sub">{c.endereco}</div>
                 </div>
-                <span className="pill amber">{n.status}</span>
               </div>
             ))}
           </div>
@@ -147,5 +195,29 @@ const Dashboard = ({ onNavigate }: Props) => {
     </section>
   );
 };
+
+type DashMetricCardProps = {
+  label: string;
+  value: number;
+  sub: string;
+  todo?: boolean;
+};
+
+const DashMetricCard = ({ label, value, sub, todo }: DashMetricCardProps) => (
+  <div className="dash-metric-card">
+    <p className="dash-metric-label">{label}</p>
+    <p className="dash-metric-value">{value}</p>
+    <p className="dash-metric-sub">{sub}</p>
+    {todo && <p className="dash-todo">TODO: calcular quando tiver data de término/cláusulas</p>}
+  </div>
+);
+
+type QuickCardProps = { title: string; onClick: () => void; todo?: boolean };
+const QuickCard = ({ title, onClick, todo }: QuickCardProps) => (
+  <div className="dash-quick-card" onClick={onClick}>
+    <h4>{title}</h4>
+    {todo && <p className="dash-todo">TODO fluxo dedicado</p>}
+  </div>
+);
 
 export default Dashboard;
