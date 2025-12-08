@@ -8,6 +8,7 @@ function App() {
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/app/assinatura/retorno" element={<SubscriptionReturn />} />
+      <Route path="/app/configuracoes" element={<ShellApp initialPage="settings" />} />
       <Route path="/app/*" element={<ShellApp />} />
     </Routes>
   );

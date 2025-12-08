@@ -1,10 +1,16 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { analyzeInspectionImagesWithGemini } from '../../ai/geminiClient';
+import { MissingGoogleKeyError, analyzeInspectionImagesWithGemini } from '../../ai/geminiClient';
 import { validateRequiredFields } from '../../utils';
 
 const router = Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024, // 5MB por imagem para evitar uploads gigantes
+    files: 10,
+  },
+});
 
 router.post('/api/inspections/analyze', upload.array('files'), async (req: any, res) => {
   try {
@@ -42,6 +48,14 @@ router.post('/api/inspections/analyze', upload.array('files'), async (req: any, 
       ? [req.body.notas]
       : [];
 
+    const metadata = {
+      locadores: Array.isArray(req.body.locadores) ? req.body.locadores : undefined,
+      locatarios: Array.isArray(req.body.locatarios) ? req.body.locatarios : undefined,
+      cidadeUf: typeof req.body.cidadeUf === 'string' ? req.body.cidadeUf : undefined,
+      tipoVistoria: typeof req.body.tipoVistoria === 'string' ? req.body.tipoVistoria : undefined,
+      objetoVistoria: typeof req.body.objetoVistoria === 'string' ? req.body.objetoVistoria : undefined,
+    };
+
     const images = req.files.map((file: Express.Multer.File, idx: number) => {
       const base64 = file.buffer.toString('base64'); // sem prefixo data:
       return {
@@ -59,16 +73,22 @@ router.post('/api/inspections/analyze', upload.array('files'), async (req: any, 
       tipo,
       endereco,
       observacoes,
+      metadata,
       images,
     });
 
     return res.json(result);
   } catch (err) {
     console.error('[Inspections Analyze] Erro inesperado:', err);
+    const message =
+      err instanceof MissingGoogleKeyError
+        ? 'Configure a GOOGLE_API_KEY antes de usar a análise por IA.'
+        : 'Não foi possível analisar as fotos com IA no momento. Tente novamente em instantes.';
+    const code = err instanceof MissingGoogleKeyError ? 'MISSING_GOOGLE_KEY' : 'AI_ANALYZE_ERROR';
     return res.status(500).json({
       error: {
-        code: 'INSPECTION_ANALYZE_ERROR',
-        message: 'Não foi possível analisar as fotos agora.',
+        code,
+        message,
         debugReason: (err as Error)?.message,
       },
     });

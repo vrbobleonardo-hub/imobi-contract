@@ -5,6 +5,8 @@ import {
   generateNotificationDraft,
   getNotifications,
 } from '../lib/api';
+import EmptyState from '../components/EmptyState';
+import InlineAlert from '../components/InlineAlert';
 
 const statusOptions = [
   { value: 'todos', label: 'Todos os Status' },
@@ -30,6 +32,8 @@ const Notifications = () => {
   const [iaDescription, setIaDescription] = useState('');
   const [iaDraft, setIaDraft] = useState('');
   const [iaLoading, setIaLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [form, setForm] = useState({
     destinatario: '',
     assunto: '',
@@ -39,6 +43,7 @@ const Notifications = () => {
 
   const loadNotifications = async () => {
     setLoading(true);
+    setError('');
     try {
       const data = await getNotifications({
         q: search || undefined,
@@ -47,7 +52,7 @@ const Notifications = () => {
       });
       setNotifications(data);
     } catch (err) {
-      console.error(err);
+      setError('Não conseguimos carregar as notificações. Verifique sua conexão e tente novamente.');
     } finally {
       setLoading(false);
     }
@@ -60,14 +65,20 @@ const Notifications = () => {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.destinatario || !form.assunto || !form.tipo) return;
+    setSuccess('');
+    setError('');
+    if (!form.destinatario || !form.assunto || !form.tipo) {
+      setError('Preencha destinatário, assunto e tipo da notificação.');
+      return;
+    }
     setLoading(true);
     try {
       const created = await createNotification(form);
       setNotifications((prev) => [...prev, created]);
       setForm({ destinatario: '', assunto: '', tipo: 'cobrança', status: 'pendente' });
+      setSuccess('Notificação salva com sucesso.');
     } catch (err) {
-      console.error(err);
+      setError('Não foi possível salvar a notificação agora. Tente novamente em instantes.');
     } finally {
       setLoading(false);
     }
@@ -92,7 +103,7 @@ const Notifications = () => {
       <div className="header">
         <div>
           <h1>Notificações</h1>
-          <p className="subtitle">Gere e envie notificações com auxílio da IA</p>
+          <p className="subtitle">Gere e acompanhe notificações de cobrança, reajuste ou vistoria.</p>
         </div>
         <div className="actions">
           <span className="badge">{notifications.length} cadastradas</span>
@@ -103,6 +114,8 @@ const Notifications = () => {
       </div>
 
       <div className="card">
+        {error && <InlineAlert type="error" message={error} />}
+        {success && <InlineAlert type="success" message={success} />}
         <div className="input-row">
           <div className="input">
             <label>Buscar por destinatário…</label>
@@ -141,16 +154,13 @@ const Notifications = () => {
       </div>
 
       {notifications.length === 0 ? (
-        <div className="empty">
-          <div style={{ fontSize: 18, marginBottom: 6 }}>
-            Nenhuma notificação encontrada – Gere sua primeira notificação usando a IA
-          </div>
-          <div style={{ marginTop: 10 }}>
-            <button className="btn primary" onClick={() => setIaOpen(true)}>
-              Gerar com IA
-            </button>
-          </div>
-        </div>
+        <EmptyState
+          title="Nenhuma notificação cadastrada"
+          description="Gere a primeira notificação para acompanhar cobranças, reajustes ou vistorias."
+          actionLabel="Gerar com IA"
+          onAction={() => setIaOpen(true)}
+          icon="📬"
+        />
       ) : (
         <div className="card">
           <div className="list-header">

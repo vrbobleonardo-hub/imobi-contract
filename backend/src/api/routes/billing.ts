@@ -22,6 +22,16 @@ const mpClient = env.mpAccessToken
 const preferenceClient = mpClient ? new Preference(mpClient) : null;
 const paymentClient = mpClient ? new Payment(mpClient) : null;
 
+function normalizeBaseUrl(raw: string | undefined, fallback: string) {
+  const candidate = (raw || '').trim() || fallback;
+  try {
+    return new URL(candidate).toString().replace(/\/$/, '');
+  } catch (error) {
+    console.warn('[billing] Base URL inválida, usando fallback', { raw, fallback, error });
+    return new URL(fallback).toString().replace(/\/$/, '');
+  }
+}
+
 // Criar checkout do Mercado Pago
 router.post('/api/billing/create-checkout', async (req, res) => {
   try {
@@ -44,41 +54,52 @@ router.post('/api/billing/create-checkout', async (req, res) => {
         .json({ error: { code: 'MP_NOT_CONFIGURED', message: 'Mercado Pago não configurado no servidor.' } });
     }
 
-    const frontendBase = env.frontendBaseUrl || 'http://localhost:5173';
+    const frontendBase = normalizeBaseUrl(env.frontendBaseUrl, 'http://localhost:5173');
+    const apiBase = normalizeBaseUrl(env.apiBaseUrl, 'http://localhost:4000');
     const backUrls = {
       success: `${frontendBase}/app/assinatura/retorno?status=success`,
       failure: `${frontendBase}/app/assinatura/retorno?status=failure`,
       pending: `${frontendBase}/app/assinatura/retorno?status=pending`,
     };
+    const notificationUrl = `${apiBase}/api/billing/webhook/mercadopago`;
 
-    console.log('[billing/create-checkout] back_urls enviados:', backUrls);
-
-    const preference = await preferenceClient.create({
-      body: {
-        items: [
-          {
-            title: plan.name,
-            quantity: 1,
-            unit_price: plan.priceCents / 100,
-            currency_id: plan.currency,
-            id: plan.id,
-          },
-        ],
-        payer: {
-          email,
-        },
-        metadata: {
-          planId: plan.id,
-          email,
-          priceCents: plan.priceCents,
-          currency: plan.currency,
-        },
-        back_urls: backUrls,
-        // auto_return removido para não dar erro de configuração
-        notification_url: `${env.apiBaseUrl}/api/billing/webhook/mercadopago`,
-        statement_descriptor: 'IMOBI CONTRACT',
-      },
+    console.log('[billing/create-checkout] back_urls e auto_return', {
+      back_urls: backUrls,
+      auto_return: 'approved',
+      notification_url: notificationUrl,
     });
+
+    const prefBody = {
+      items: [
+        {
+          title: plan.name,
+          quantity: 1,
+          unit_price: plan.priceCents / 100,
+          currency_id: plan.currency,
+          id: plan.id,
+        },
+      ],
+      payer: {
+        email,
+      },
+      metadata: {
+        planId: plan.id,
+        email,
+        priceCents: plan.priceCents,
+        currency: plan.currency,
+      },
+      back_urls: backUrls,
+      auto_return: 'approved' as const,
+      notification_url: notificationUrl,
+      payment_methods: {
+        excluded_payment_types: [],
+        excluded_payment_methods: [],
+        default_payment_method_id: 'pix',
+      },
+      statement_descriptor: 'IMOBI CONTRACT',
+    };
+
+    const preference = await preferenceClient.create({ body: prefBody });
 
     const subscription = await createPendingSubscription({
       email,
@@ -89,6 +110,10 @@ router.post('/api/billing/create-checkout', async (req, res) => {
     });
 
     const checkoutUrl = preference.init_point || preference.sandbox_init_point;
+    console.log('[billing/create-checkout] preference criada:', {
+      id: preference.id,
+      checkoutUrl,
+    });
 
     return res.json({
       checkoutUrl,
@@ -119,6 +144,8 @@ router.post('/api/billing/webhook/mercadopago', async (req, res) => {
     console.warn('[billing/webhook] Notificação sem paymentId. Body:', req.body);
     return res.status(200).json({ received: true });
   }
+
+  console.log('[billing/webhook] payload recebido', { query: req.query, body: req.body });
 
   if (!paymentClient) {
     console.error('[billing/webhook] Mercado Pago não configurado (mpAccessToken ausente).');
@@ -154,6 +181,10 @@ router.post('/api/billing/webhook/mercadopago', async (req, res) => {
     }
 
     if (status === 'approved') {
+      if (expectedCurrency && payment.currency_id && payment.currency_id !== expectedCurrency) {
+        console.warn('[billing/webhook] Moeda divergente. Pago:', payment.currency_id, 'Esperado:', expectedCurrency);
+        return res.status(200).json({ ok: true, ignored: 'CURRENCY_MISMATCH' });
+      }
       if (expectedPrice && transactionAmountCents !== expectedPrice) {
         console.warn('[billing/webhook] Valor divergente. Pago:', transactionAmountCents, 'Esperado:', expectedPrice);
         return res.status(200).json({ ok: true, ignored: 'AMOUNT_MISMATCH' });

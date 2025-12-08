@@ -1,3 +1,14 @@
+export type MaritalStatus = 'SOLTEIRO' | 'CASADO' | 'UNIAO_ESTAVEL' | 'DIVORCIADO' | 'VIUVO';
+export type MaritalRegime = 'COMUNHAO_PARCIAL' | 'COMUNHAO_TOTAL' | 'SEPARACAO_TOTAL' | 'OUTRO';
+
+export type ContractParty = {
+  id: string;
+  fullName: string;
+  cpf: string;
+  email?: string | null;
+  phone?: string | null;
+};
+
 export type Contract = {
   id: string;
   titulo: string;
@@ -5,6 +16,20 @@ export type Contract = {
   tipo: string;
   status: string;
   criadoEm: string;
+  startDate?: string;
+  endDate?: string;
+  rentValue?: number;
+  condoValue?: number;
+  iptuValue?: number;
+  depositValue?: number;
+  dueDay?: number;
+  city?: string;
+  state?: string;
+  fullAddress?: string;
+  propertyDescription?: string | null;
+  generatedText?: string | null;
+  landlords?: ContractParty[];
+  tenants?: ContractParty[];
 };
 
 export type Notification = {
@@ -25,6 +50,8 @@ export type Inspection = {
   createdFromAi?: boolean;
   aiSummary?: string;
   aiJson?: any;
+  contractId?: string | null;
+  tenantRecordId?: string | null;
 };
 
 export type DashboardSummary = {
@@ -38,7 +65,36 @@ export type DashboardSummary = {
 
 export type PlanId = 'basic_monthly' | 'pro_monthly';
 
-const API_BASE = 'http://localhost:4000';
+export interface AppSettings {
+  officeName?: string;
+  legalName?: string;
+  cnpj?: string;
+  creci?: string;
+  officeAddress?: string;
+  officePhone?: string;
+  officeEmail?: string;
+  logoUrl?: string;
+  defaultContractTermMonths?: number;
+  defaultReajusteIndex?: string;
+  defaultMultaTipo?: string;
+  defaultNoticeDays?: number;
+  defaultForum?: string;
+  defaultLaudoCity?: string;
+  defaultLaudoState?: string;
+  laudoHeaderText?: string;
+  laudoFooterText?: string;
+  notifyBeforeDueDays?: number;
+  notifyByEmail?: boolean;
+  notifyByWhatsApp?: boolean;
+  emailFromName?: string;
+  emailFromAddress?: string;
+  mpIntegrated?: boolean;
+  govBrSignaturePlanned?: boolean;
+  allowMultiSession?: boolean;
+  twoFactorPlanned?: boolean;
+}
+
+const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:4000';
 
 export type ChatResponse = {
   reply: string;
@@ -47,11 +103,21 @@ export type ChatResponse = {
 };
 
 async function handleResponse<T>(response: Response): Promise<T> {
+  const contentType = response.headers.get('content-type');
+  const isJson = contentType && contentType.includes('application/json');
+  const data = isJson ? await response.json() : await response.text();
+
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || 'Erro na requisição');
+    const message = isJson && data?.error?.message ? data.error.message : data || 'Erro na requisição';
+    throw new Error(message);
   }
-  return response.json() as Promise<T>;
+
+  if (isJson && data?.error) {
+    const message = data.error.message || 'Erro na requisição';
+    throw new Error(message);
+  }
+
+  return data as T;
 }
 
 export async function getDashboardSummary(): Promise<DashboardSummary> {
@@ -73,17 +139,59 @@ export async function getContracts(params?: {
 }
 
 export async function createContract(data: {
-  titulo: string;
-  endereco: string;
-  tipo: string;
+  landlordIds: string[];
+  tenantIds: string[];
+  titulo?: string;
+  tipo?: string;
   status?: string;
-}): Promise<Contract> {
+  startDate: string;
+  endDate: string;
+  rentValue: number;
+  condoValue?: number;
+  iptuValue?: number;
+  depositValue?: number;
+  dueDay: number;
+  city: string;
+  state: string;
+  fullAddress: string;
+  propertyDescription?: string;
+  parkingSpaces?: number;
+  parkingType?: string;
+  parkingNumber?: string;
+  district?: string;
+  postalCode?: string;
+  contractDurationMonths?: number;
+  exemptionMonth?: number;
+  depositLimitDate?: string;
+  contractSignLimitDate?: string;
+  keysDeliveryDate?: string;
+  rentRecipientName?: string;
+  rentRecipientCpf?: string;
+  bankName?: string;
+  agency?: string;
+  account?: string;
+  pixKey?: string;
+  depositAccountName?: string;
+  depositBankName?: string;
+  depositAgency?: string;
+  depositAccount?: string;
+  depositCpf?: string;
+  adminName?: string;
+  adminPhone?: string;
+  adminWhatsapp?: string;
+  adminAddress?: string;
+  creci?: string;
+  insuranceReferenceValue?: number;
+  energyCode?: string;
+  gasCode?: string;
+  waterCode?: string;
+}): Promise<{ contract: Contract; generatedText: string }> {
   const res = await fetch(`${API_BASE}/api/contracts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return handleResponse<Contract>(res);
+  return handleResponse<{ contract: Contract; generatedText: string }>(res);
 }
 
 export async function generateContractDraft(description: string): Promise<string> {
@@ -146,6 +254,11 @@ export async function getInspections(params?: {
   return handleResponse<Inspection[]>(res);
 }
 
+export async function getInspectionById(id: number): Promise<Inspection> {
+  const res = await fetch(`${API_BASE}/api/inspections/${id}`);
+  return handleResponse<Inspection>(res);
+}
+
 export async function createInspection(data: {
   endereco: string;
   tipo: string;
@@ -154,11 +267,31 @@ export async function createInspection(data: {
   createdFromAi?: boolean;
   aiSummary?: string;
   aiJson?: any;
+  contractId?: string;
+  tenantId?: string;
 }): Promise<Inspection> {
   const res = await fetch(`${API_BASE}/api/inspections`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
+  });
+  return handleResponse<Inspection>(res);
+}
+
+export async function updateInspectionStatus(id: number, status: string): Promise<Inspection> {
+  const res = await fetch(`${API_BASE}/api/inspections/${id}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  return handleResponse<Inspection>(res);
+}
+
+export async function addInspectionAddendum(id: number, text: string): Promise<Inspection> {
+  const res = await fetch(`${API_BASE}/api/inspections/${id}/addendums`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
   });
   return handleResponse<Inspection>(res);
 }
@@ -187,7 +320,7 @@ export async function sendChatMessage(
 
 export type InspectionDamage = {
   tipo: string;
-  severidade: 'leve' | 'moderado' | 'grave';
+  severidade: 'sem_danos' | 'leve' | 'moderado' | 'grave';
   descricao: string;
   acaoRecomendada: string;
 };
@@ -195,14 +328,26 @@ export type InspectionDamage = {
 export type InspectionPhotoAnalysis = {
   fotoId: string;
   ambiente: string;
-  descricao: string;
-  danos: InspectionDamage[];
+  descricao?: string;
+  descricaoAmbiente?: string;
+  severidade?: InspectionDamage['severidade'];
+  problemaResumo?: string;
+  acaoRecomendada?: string;
+  possiveisCausas?: string;
+  riscosSeNaoTratar?: string;
+  previewDataUrl?: string;
+  fileUrl?: string;
+  fileName?: string;
+  danos?: InspectionDamage[];
 };
 
 export type InspectionVisionResponse = {
   source: 'gemini' | 'fallback';
   laudoGeral: string;
   fotos: InspectionPhotoAnalysis[];
+  header?: any;
+  resumoGeral?: string;
+  ambientes?: any[];
   debugReason?: string;
 };
 
@@ -210,6 +355,13 @@ export async function analyzeInspectionWithImages(params: {
   endereco: string;
   tipo: string;
   observacoes?: string;
+  metadata?: {
+    locadores?: string[];
+    locatarios?: string[];
+    cidadeUf?: string;
+    tipoVistoria?: string;
+    objetoVistoria?: string;
+  };
   fotos: {
     file: File;
     ambiente?: string;
@@ -220,6 +372,11 @@ export async function analyzeInspectionWithImages(params: {
   form.append('endereco', params.endereco);
   form.append('tipo', params.tipo);
   if (params.observacoes) form.append('observacoes', params.observacoes);
+   if (params.metadata?.cidadeUf) form.append('cidadeUf', params.metadata.cidadeUf);
+   if (params.metadata?.tipoVistoria) form.append('tipoVistoria', params.metadata.tipoVistoria);
+   if (params.metadata?.objetoVistoria) form.append('objetoVistoria', params.metadata.objetoVistoria);
+   (params.metadata?.locadores || []).forEach((l) => form.append('locadores', l));
+   (params.metadata?.locatarios || []).forEach((l) => form.append('locatarios', l));
 
   params.fotos.forEach((foto) => {
     form.append('files', foto.file);
@@ -232,12 +389,180 @@ export async function analyzeInspectionWithImages(params: {
     body: form,
   });
 
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(text || 'Erro ao analisar fotos com IA');
+  const raw = await res.text();
+  let payload: any = raw;
+  try {
+    payload = raw ? JSON.parse(raw) : {};
+  } catch {
+    // mantém texto bruto
   }
 
-  return res.json() as Promise<InspectionVisionResponse>;
+  if (!res.ok || payload?.error) {
+    const message = payload?.error?.message || payload?.message || raw || 'Erro ao analisar fotos com IA';
+    throw new Error(message);
+  }
+
+  return payload as InspectionVisionResponse;
+}
+
+// Tenants (Inquilinos)
+export type Tenant = {
+  id: string;
+  fullName: string;
+  cpf: string;
+  rg: string;
+  rgIssuer: string;
+  nationality: string;
+  profession: string;
+  maritalStatus: MaritalStatus;
+  maritalRegime?: MaritalRegime | null;
+  spouseName?: string | null;
+  spouseCpf?: string | null;
+  spouseRg?: string | null;
+  isUnionStable?: boolean | null;
+  email?: string | null;
+  phone?: string | null;
+  address: string;
+  createdAt?: string;
+  updatedAt?: string;
+  contracts?: Contract[];
+  name?: string; // compat
+};
+
+export async function getTenants(params?: { q?: string }): Promise<Tenant[]> {
+  const url = new URL(`${API_BASE}/api/tenants`);
+  if (params?.q) url.searchParams.set('q', params.q);
+  const res = await fetch(url.toString());
+  return handleResponse<Tenant[]>(res);
+}
+
+export async function getTenantById(id: string): Promise<Tenant> {
+  const res = await fetch(`${API_BASE}/api/tenants/${id}`);
+  return handleResponse<Tenant>(res);
+}
+
+export async function createTenant(data: {
+  fullName: string;
+  cpf: string;
+  rg: string;
+  rgIssuer: string;
+  nationality: string;
+  profession: string;
+  maritalStatus: MaritalStatus;
+  maritalRegime?: MaritalRegime;
+  spouseName?: string;
+  spouseCpf?: string;
+  spouseRg?: string;
+  isUnionStable?: boolean;
+  email?: string;
+  phone?: string;
+  address: string;
+}): Promise<Tenant> {
+  const res = await fetch(`${API_BASE}/api/tenants`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<Tenant>(res);
+}
+
+export async function updateTenant(
+  id: string,
+  data: {
+    fullName: string;
+    cpf: string;
+    rg: string;
+    rgIssuer: string;
+    nationality: string;
+    profession: string;
+    maritalStatus: MaritalStatus;
+    maritalRegime?: MaritalRegime;
+    spouseName?: string;
+    spouseCpf?: string;
+    spouseRg?: string;
+    isUnionStable?: boolean;
+    email?: string;
+    phone?: string;
+    address: string;
+  }
+): Promise<Tenant> {
+  const res = await fetch(`${API_BASE}/api/tenants/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<Tenant>(res);
+}
+
+export async function deleteTenant(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/tenants/${id}`, {
+    method: 'DELETE',
+  });
+  await handleResponse(res);
+}
+
+// Landlords (Locadores)
+export type Landlord = {
+  id: string;
+  fullName: string;
+  cpf: string;
+  rg: string;
+  rgIssuer: string;
+  nationality: string;
+  profession: string;
+  maritalStatus: MaritalStatus;
+  maritalRegime?: MaritalRegime | null;
+  spouseName?: string | null;
+  spouseCpf?: string | null;
+  spouseRg?: string | null;
+  isUnionStable?: boolean | null;
+  email?: string | null;
+  phone?: string | null;
+  address: string;
+  createdAt?: string;
+  updatedAt?: string;
+  contracts?: Contract[];
+  name?: string;
+};
+
+export async function getLandlords(params?: { q?: string }): Promise<Landlord[]> {
+  const url = new URL(`${API_BASE}/api/landlords`);
+  if (params?.q) url.searchParams.set('q', params.q);
+  const res = await fetch(url.toString());
+  return handleResponse<Landlord[]>(res);
+}
+
+export async function getLandlordById(id: string): Promise<Landlord> {
+  const res = await fetch(`${API_BASE}/api/landlords/${id}`);
+  return handleResponse<Landlord>(res);
+}
+
+export async function createLandlord(data: Omit<Landlord, 'id' | 'createdAt' | 'updatedAt' | 'contracts' | 'name'>) {
+  const res = await fetch(`${API_BASE}/api/landlords`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<Landlord>(res);
+}
+
+export async function updateLandlord(
+  id: string,
+  data: Omit<Landlord, 'id' | 'createdAt' | 'updatedAt' | 'contracts' | 'name'>
+) {
+  const res = await fetch(`${API_BASE}/api/landlords/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<Landlord>(res);
+}
+
+export async function deleteLandlord(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/landlords/${id}`, {
+    method: 'DELETE',
+  });
+  await handleResponse(res);
 }
 
 export async function createCheckoutSession(planId: PlanId, email: string): Promise<{
@@ -250,11 +575,16 @@ export async function createCheckoutSession(planId: PlanId, email: string): Prom
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ planId, email }),
   });
-  return handleResponse<{
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data?.error) {
+    const message = data?.error?.message || data?.error?.code || 'Erro ao iniciar checkout.';
+    throw new Error(message);
+  }
+  return data as {
     checkoutUrl: string;
     preferenceId: string;
     subscriptionId: number;
-  }>(res);
+  };
 }
 
 export async function getSubscriptionStatus(email: string): Promise<{
@@ -272,4 +602,26 @@ export async function getSubscriptionStatus(email: string): Promise<{
     validUntil?: string;
     status?: string;
   }>(res);
+}
+
+export async function getAppSettings(): Promise<AppSettings> {
+  try {
+    const res = await fetch(`${API_BASE}/api/settings`);
+    return handleResponse<AppSettings>(res);
+  } catch (err: any) {
+    throw new Error(err?.message || 'Não foi possível carregar as configurações.');
+  }
+}
+
+export async function updateAppSettings(payload: AppSettings): Promise<AppSettings> {
+  try {
+    const res = await fetch(`${API_BASE}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return handleResponse<AppSettings>(res);
+  } catch (err: any) {
+    throw new Error(err?.message || 'Não foi possível salvar as configurações agora.');
+  }
 }

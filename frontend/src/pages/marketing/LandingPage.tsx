@@ -9,6 +9,7 @@ const LandingPage = () => {
   const [email, setEmail] = useState('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
+  const [checkoutInfo, setCheckoutInfo] = useState('');
 
   useEffect(() => {
     const savedEmail = localStorage.getItem('imobi_email');
@@ -17,12 +18,10 @@ const LandingPage = () => {
 
   const goToApp = () => navigate('/app');
 
-  const scrollToPricing = () => {
-    const el = document.getElementById('pricing');
+  const scrollTo = (id: string) => {
+    const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      goToApp();
     }
   };
 
@@ -30,19 +29,23 @@ const LandingPage = () => {
     setSelectedPlan(plan);
     setCheckoutOpen(true);
     setCheckoutError('');
+    setCheckoutInfo('');
   };
 
   const startCheckout = async () => {
-    if (!email) {
-      setCheckoutError('Informe um e-mail para continuar.');
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      setCheckoutError('Informe um e-mail válido para continuar.');
       return;
     }
     try {
       setCheckoutLoading(true);
       setCheckoutError('');
+      setCheckoutInfo('Preparando checkout seguro...');
       localStorage.setItem('imobi_email', email);
       const result = await createCheckoutSession(selectedPlan, email);
       if (result.checkoutUrl) {
+        setCheckoutInfo('Redirecionando para o Mercado Pago...');
         window.location.href = result.checkoutUrl;
       } else {
         setCheckoutError('Não foi possível abrir o checkout agora. Tente novamente.');
@@ -56,38 +59,54 @@ const LandingPage = () => {
 
   return (
     <div className="landing">
-      <Navbar onStart={() => openCheckout('basic_monthly')} onPricing={scrollToPricing} onEnter={goToApp} />
-      <Hero onPrimary={() => openCheckout('basic_monthly')} onSecondary={goToApp} />
-      <Features />
+      <Navbar onStart={() => openCheckout('basic_monthly')} onEnter={goToApp} onAnchor={(id) => scrollTo(id)} />
+      <Hero onPrimary={() => openCheckout('basic_monthly')} onSecondary={() => scrollTo('features')} />
+      <FeatureGrid />
+      <HowItWorks />
       <AiSection onCta={() => openCheckout('pro_monthly')} />
-      <Pricing onStart={openCheckout} />
+      <Plans onStart={openCheckout} />
       <FinalCta onStart={() => openCheckout('basic_monthly')} />
+      <FaqSection />
       <Footer />
+
       {checkoutOpen && (
         <div className="modal-backdrop">
-          <div className="modal">
-            <h3>Assinar plano</h3>
-            <p className="muted">
-              Informe seu e-mail para criar a assinatura. Usamos Mercado Pago com pagamento seguro.
-            </p>
-            <div className="input">
-              <label>E-mail</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="voce@imobiliaria.com"
-              />
+          <div className="modal" style={{ maxWidth: 520 }}>
+            <div className="modal-header">
+              <div className="header" style={{ margin: 0 }}>
+                <h3 style={{ margin: 0 }}>Assinar plano</h3>
+                <button className="btn ghost" onClick={() => setCheckoutOpen(false)} disabled={checkoutLoading}>
+                  Fechar
+                </button>
+              </div>
             </div>
-            <div className="input">
-              <label>Plano</label>
-              <select value={selectedPlan} onChange={(e) => setSelectedPlan(e.target.value as PlanId)}>
-                <option value="basic_monthly">Basic mensal - R$49,90</option>
-                <option value="pro_monthly">Pro mensal - R$97,00</option>
-              </select>
+            <div className="modal-body">
+              <p className="muted" style={{ marginTop: 0 }}>
+                Informe seu e-mail para criar a assinatura. Usamos Mercado Pago com pagamento seguro.
+              </p>
+              <div className="input">
+                <label>E-mail</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="voce@imobiliaria.com"
+                />
+              </div>
+              <div className="input">
+                <label>Plano</label>
+                <select value={selectedPlan} onChange={(e) => setSelectedPlan(e.target.value as PlanId)}>
+                  <option value="basic_monthly">Basic mensal - R$49,90</option>
+                  <option value="pro_monthly">Pro mensal - R$97,00</option>
+                </select>
+              </div>
+              {checkoutError && <p style={{ color: '#ef4444', margin: 0 }}>{checkoutError}</p>}
+              {checkoutInfo && <p className="muted">{checkoutInfo}</p>}
+              <p className="badge-soft" style={{ marginTop: 8, width: 'fit-content' }}>
+                Você será direcionado ao checkout seguro do Mercado Pago.
+              </p>
             </div>
-            {checkoutError && <p style={{ color: '#ef4444' }}>{checkoutError}</p>}
-            <div className="modal-actions">
+            <div className="modal-footer">
               <button className="btn ghost" onClick={() => setCheckoutOpen(false)} disabled={checkoutLoading}>
                 Cancelar
               </button>
@@ -95,9 +114,6 @@ const LandingPage = () => {
                 {checkoutLoading ? 'Redirecionando...' : 'Ir para pagamento'}
               </button>
             </div>
-            <p className="badge-soft" style={{ marginTop: 8 }}>
-              Você será direcionado ao checkout seguro do Mercado Pago.
-            </p>
           </div>
         </div>
       )}
@@ -105,64 +121,91 @@ const LandingPage = () => {
   );
 };
 
-type NavbarProps = { onStart: () => void; onPricing: () => void; onEnter: () => void };
-const Navbar = ({ onStart, onPricing, onEnter }: NavbarProps) => (
-  <header className="landing-nav">
-    <div className="nav-left">
-      <div className="logo-mark">IC</div>
-      <span className="logo-text">ImobiContract</span>
-    </div>
-    <nav className="nav-links">
-      <button onClick={() => document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' })}>
-        Funcionalidades
-      </button>
-      <button onClick={onPricing}>Preços</button>
-      <button onClick={() => window.open('mailto:contato@imobicontract.com', '_self')}>Contato</button>
-    </nav>
-    <div className="nav-actions">
-      <button className="btn ghost" onClick={onEnter}>
-        Entrar
-      </button>
-      <button className="btn primary" onClick={onStart}>
-        Começar Grátis
-      </button>
+type NavbarProps = { onStart: () => void; onEnter: () => void; onAnchor: (id: string) => void };
+const Navbar = ({ onStart, onEnter, onAnchor }: NavbarProps) => (
+  <header className="landing-nav sticky glassy">
+    <div className="landing-container nav-inner">
+      <div className="nav-left">
+        <div className="logo-mark">IC</div>
+        <span className="logo-text">ImobiContract</span>
+      </div>
+      <nav className="nav-links">
+        <button onClick={() => onAnchor('features')}>Funcionalidades</button>
+        <button onClick={() => onAnchor('how-it-works')}>Como funciona</button>
+        <button onClick={() => onAnchor('pricing')}>Planos</button>
+        <button onClick={() => onAnchor('faq')}>FAQ</button>
+      </nav>
+      <div className="nav-actions">
+        <button className="btn ghost" onClick={onEnter}>
+          Entrar no app
+        </button>
+        <button className="btn primary" onClick={onStart}>
+          Começar agora
+        </button>
+      </div>
     </div>
   </header>
 );
 
 type HeroProps = { onPrimary: () => void; onSecondary: () => void };
 const Hero = ({ onPrimary, onSecondary }: HeroProps) => (
-  <section className="hero">
-    <div className="hero-content">
-      <p className="badge-soft">SaaS imobiliário completo</p>
-      <h1>
-        <span>Gestão de Contratos</span>
-        <span className="highlight">Simplificada</span>
-      </h1>
-      <p className="hero-sub">
-        Crie, envie e gerencie contratos imobiliários de forma automática e profissional. Tudo em um só lugar.
-      </p>
-      <div className="hero-actions">
-        <button className="btn primary" onClick={onPrimary}>
-          Começar Agora
-        </button>
-        <button className="btn ghost" onClick={onSecondary}>
-          Ver Dashboard
-        </button>
+  <section className="hero premium" id="hero">
+    <div className="landing-container hero-grid-premium">
+      <div className="hero-text fade-in">
+        <p className="badge-soft">SaaS para corretores e imobiliárias</p>
+        <h1>
+          Gestão de contratos <span className="text-gradient">simplificada</span> e vistoria com IA.
+        </h1>
+        <p className="hero-sub">
+          Um painel único para mentor jurídico, contratos, notificações e vistorias com inteligência artificial.
+        </p>
+        <div className="hero-actions">
+          <button className="btn primary" onClick={onPrimary}>
+            Começar agora
+          </button>
+          <button className="btn ghost" onClick={onSecondary}>
+            Ver o painel por dentro
+          </button>
+        </div>
+        <div className="hero-meta">
+          <span className="pill green">IA Jurídica</span>
+          <span className="pill gray">Mercado Pago seguro</span>
+          <span className="pill gray">Sem fidelidade</span>
+        </div>
       </div>
-      <div className="hero-cards">
-        <FeatureCard
-          title="Contratos Digitais"
-          description="Crie e personalize contratos de locação com templates prontos."
-        />
-        <FeatureCard
-          title="Automação Total"
-          description="Lembretes automáticos de vencimentos e renovações."
-        />
-        <FeatureCard
-          title="Armazenamento Seguro"
-          description="Documentos organizados em pastas virtuais protegidas."
-        />
+      <div className="hero-mock elevate" id="preview">
+        <div className="mock-card floating">
+          <div className="mock-header">
+            <span>Resumo da operação</span>
+            <span className="pill green">Ativo</span>
+          </div>
+          <div className="mock-metrics">
+            <div>
+              <p className="mock-label">Contratos</p>
+              <p className="mock-value">24</p>
+            </div>
+            <div>
+              <p className="mock-label">Vistorias</p>
+              <p className="mock-value">8</p>
+            </div>
+            <div>
+              <p className="mock-label">Notificações</p>
+              <p className="mock-value">12</p>
+            </div>
+          </div>
+          <div className="mock-list">
+            <p className="mock-title">Atividade recente</p>
+            <div className="mock-row">
+              <span className="dot blue" /> Contrato “Apto 303” criado
+            </div>
+            <div className="mock-row">
+              <span className="dot green" /> Vistoria “Casa Jardim” concluída
+            </div>
+            <div className="mock-row">
+              <span className="dot amber" /> Notificação enviada para João
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -170,37 +213,39 @@ const Hero = ({ onPrimary, onSecondary }: HeroProps) => (
 
 type FeatureCardProps = { title: string; description: string };
 const FeatureCard = ({ title, description }: FeatureCardProps) => (
-  <div className="feature-card">
+  <div className="feature-card elevate">
     <div className="feature-icon">★</div>
     <h4>{title}</h4>
     <p>{description}</p>
   </div>
 );
 
-const Features = () => (
+const FeatureGrid = () => (
   <section className="section" id="features">
     <div className="section-header">
       <p className="badge-soft">Funcionalidades</p>
-      <h2>Tudo que você precisa para gerenciar contratos</h2>
-      <p className="muted">Funcionalidades desenvolvidas especialmente para o mercado imobiliário.</p>
+      <h2>Ferramentas essenciais em um único painel</h2>
+      <p className="muted">Arquitetado para o cotidiano do corretor e da imobiliária.</p>
     </div>
-    <div className="features-grid">
+    <div className="features-grid premium">
       <FeatureCard
-        title="Templates de Contratos"
-        description="Biblioteca completa de contratos pré-aprovados juridicamente."
+        title="Mentor jurídico imobiliário"
+        description="Apoio imediato para locação, reajustes e notificações em linguagem simples."
       />
       <FeatureCard
-        title="Lembretes Automáticos"
-        description="Notificações para vencimentos, renovações e reajustes."
+        title="Vistorias com IA"
+        description="Envie fotos e receba laudo detalhado com checklist de danos e recomendações."
       />
       <FeatureCard
-        title="Armazenamento Seguro"
-        description="Documentos organizados em pastas protegidas."
+        title="Contratos organizados"
+        description="Painel com status, datas e próximos passos para cada contrato."
       />
       <FeatureCard
-        title="Gestão de Clientes"
-        description="Histórico completo de cada cliente e seus contratos."
+        title="Notificações e prazos"
+        description="Alertas de vencimento, reajuste e assinatura sempre visíveis."
       />
+      <FeatureCard title="Fluxo seguro" description="Checkout Mercado Pago e dados protegidos na nuvem." />
+      <FeatureCard title="Equipe alinhada" description="Uma única fonte de verdade para contratos, laudos e prazos." />
     </div>
   </section>
 );
@@ -210,10 +255,10 @@ const AiSection = ({ onCta }: AiSectionProps) => (
   <section className="ai-section">
     <div className="ai-card">
       <div className="badge-strong">Inteligência Artificial</div>
-      <h3>Consultoria Jurídica com IA Avançada</h3>
+      <h3>Consultoria jurídica com IA avançada</h3>
       <p>
-        IA especializada em direito imobiliário brasileiro (Lei 8.245/91, Código Civil, CPC) para apoiar corretores
-        e imobiliárias com linguagem clara.
+        Especializada em direito imobiliário brasileiro (Lei 8.245/91, Código Civil, CPC) para apoiar corretores e
+        imobiliárias com respostas claras e contextualizadas.
       </p>
       <ul>
         <li>✔ Análise jurídica baseada na Lei 8.245/91</li>
@@ -228,60 +273,78 @@ const AiSection = ({ onCta }: AiSectionProps) => (
   </section>
 );
 
-type PricingProps = { onStart: (plan: PlanId) => void };
-const Pricing = ({ onStart }: PricingProps) => (
-  <section className="section" id="pricing">
-    <div className="section-header">
-      <p className="badge-soft">Planos</p>
-      <h2>Planos que cabem no seu bolso</h2>
-      <p className="muted">Comece grátis e evolua conforme sua necessidade.</p>
+const HowItWorks = () => (
+  <section className="section light" id="how-it-works">
+    <div className="landing-container">
+      <div className="section-header left">
+        <p className="badge-soft">Como funciona</p>
+        <h2>Operação fluida em três passos</h2>
+        <p className="muted">Da assinatura ao laudo de vistoria em minutos.</p>
+      </div>
+      <div className="timeline">
+        <TimelineItem
+          step="1"
+          title="Crie sua conta e assinatura"
+          description="Escolha o plano mensal e ative em poucos cliques via Mercado Pago."
+        />
+        <TimelineItem
+          step="2"
+          title="Ative IA jurídica e vistorias"
+          description="Tire dúvidas e gere laudos com fotos, mantendo a equipe alinhada."
+        />
+        <TimelineItem
+          step="3"
+          title="Organize contratos e notificações"
+          description="Tudo no mesmo painel: status, prazos, locadores e locatários."
+        />
+      </div>
     </div>
-    <div className="pricing-grid">
-      <PricingCard
-        title="Grátis"
-        price="R$0/mês"
-        subtitle="Para experimentar"
-        features={[
-          '3 consultas IA/mês',
-          '1 contrato ativo',
-          '1 vistoria/mês',
-          'Notificações ilimitadas (desativado)',
-        ]}
-        highlight={false}
-        buttonLabel="Começar Grátis"
-        onClick={() => onStart('basic_monthly')}
-      />
-      <PricingCard
-        title="Padrão"
-        price="R$39,90/mês"
-        subtitle="Para profissionais"
-        highlight
-        badge="Mais Popular"
-        features={[
-          'Consultas IA ilimitadas',
-          'Contratos ilimitados',
-          '10 vistorias/mês',
-          'Notificações ilimitadas',
-        ]}
-        buttonLabel="Assinar Agora"
-        onClick={() => onStart('pro_monthly')}
-      />
-      <PricingCard
-        title="Premium"
-        price="R$59,90/mês"
-        subtitle="Para imobiliárias"
-        features={[
-          'Consultas IA ilimitadas',
-          'Contratos ilimitados',
-          'Vistorias ilimitadas',
-          'Notificações ilimitadas',
-          'Comparativo de vistorias',
-          'Logo personalizada nos laudos',
-        ]}
-        highlight={false}
-        buttonLabel="Assinar Premium"
-        onClick={() => onStart('pro_monthly')}
-      />
+  </section>
+);
+
+type TimelineItemProps = { step: string; title: string; description: string };
+const TimelineItem = ({ step, title, description }: TimelineItemProps) => (
+  <div className="timeline-item">
+    <div className="timeline-badge">{step}</div>
+    <div>
+      <h4>{title}</h4>
+      <p className="muted">{description}</p>
+    </div>
+  </div>
+);
+
+type PricingProps = { onStart: (plan: PlanId) => void };
+const Plans = ({ onStart }: PricingProps) => (
+  <section className="section" id="pricing">
+    <div className="landing-container">
+      <div className="section-header">
+        <p className="badge-soft">Planos</p>
+        <h2>Planos pensados para quem vive de locação</h2>
+        <p className="muted">Assine em minutos e comece a usar o painel completo.</p>
+      </div>
+      <div className="pricing-grid">
+        <PricingCard
+          title="Basic mensal"
+          price="R$49,90/mês"
+          subtitle="Para quem está começando"
+          description="Inclui mentor jurídico e vistorias básicas."
+          features={['Consultas IA básicas', '1 vistoria/mês', '1 contrato ativo']}
+          highlight={false}
+          buttonLabel="Assinar este plano"
+          onClick={() => onStart('basic_monthly')}
+        />
+        <PricingCard
+          title="Pro mensal"
+          price="R$97,00/mês"
+          subtitle="Para quem quer velocidade"
+          description="Ideal para imobiliárias e corretores com vários contratos por mês."
+          highlight
+          badge="Mais Popular"
+          features={['Consultas IA ilimitadas', '10 vistorias/mês', 'Contratos ilimitados']}
+          buttonLabel="Assinar este plano"
+          onClick={() => onStart('pro_monthly')}
+        />
+      </div>
     </div>
   </section>
 );
@@ -295,6 +358,7 @@ type PricingCardProps = {
   badge?: string;
   buttonLabel: string;
   onClick: () => void;
+  description?: string;
 };
 
 const PricingCard = ({
@@ -306,12 +370,14 @@ const PricingCard = ({
   badge,
   buttonLabel,
   onClick,
+  description,
 }: PricingCardProps) => (
   <div className={`pricing-card ${highlight ? 'highlight' : ''}`}>
     {badge && <div className="badge-strong">{badge}</div>}
     <h4>{title}</h4>
     <p className="price">{price}</p>
     <p className="muted">{subtitle}</p>
+    {description && <p className="muted">{description}</p>}
     <ul className="pricing-features">
       {features.map((f) => (
         <li key={f}>{f}</li>
@@ -323,24 +389,68 @@ const PricingCard = ({
   </div>
 );
 
-type FinalCtaProps = { onStart: () => void };
-const FinalCta = ({ onStart }: FinalCtaProps) => (
-  <section className="final-cta">
-    <h3>Pronto para simplificar sua gestão de contratos?</h3>
-    <p>Comece gratuitamente e descubra como a automação pode transformar seu dia a dia.</p>
-    <button className="btn primary" onClick={onStart}>
-      Começar Gratuitamente
-    </button>
+const FinalCta = ({ onStart }: { onStart: () => void }) => (
+  <section className="section">
+    <div className="landing-container">
+      <div className="final-cta">
+        <h2>Pronto para simplificar sua gestão de contratos?</h2>
+        <p className="muted" style={{ color: '#cbd5e1' }}>
+          Comece com o plano mensal e experimente o fluxo completo com IA jurídica e vistorias.
+        </p>
+        <div className="hero-actions" style={{ justifyContent: 'center' }}>
+          <button className="btn primary" onClick={onStart}>
+            Começar gratuitamente
+          </button>
+        </div>
+      </div>
+    </div>
   </section>
+);
+
+const FaqSection = () => (
+  <section className="section light" id="faq">
+    <div className="landing-container">
+      <div className="section-header">
+        <p className="badge-soft">FAQ</p>
+        <h2>Perguntas frequentes</h2>
+      </div>
+      <div className="faq-grid">
+        <FaqItem pergunta="Preciso ser advogado?">
+          Não. O mentor jurídico é um apoio, mas não substitui consulta formal com um advogado.
+        </FaqItem>
+        <FaqItem pergunta="Funciona para locação residencial e comercial?">
+          Sim. O conteúdo é pensado para locação urbana, seja comercial ou residencial.
+        </FaqItem>
+        <FaqItem pergunta="Consigo emitir laudo só com foto?">
+          Sim. A IA ajuda a descrever os ambientes, mas recomendamos vistoria presencial quando houver danos graves.
+        </FaqItem>
+        <FaqItem pergunta="Posso cancelar quando quiser?">
+          Sim. Planos mensais sem fidelidade. Cancele a qualquer momento.
+        </FaqItem>
+      </div>
+    </div>
+  </section>
+);
+
+type FaqItemProps = { pergunta: string; children: string };
+const FaqItem = ({ pergunta, children }: FaqItemProps) => (
+  <div className="faq-item">
+    <p className="faq-question">{pergunta}</p>
+    <p className="faq-answer">{children}</p>
+  </div>
 );
 
 const Footer = () => (
   <footer className="landing-footer">
-    <div className="footer-left">
-      <div className="logo-mark small">IC</div>
-      <span>ImobiContract</span>
+    <div className="landing-container footer-inner">
+      <div className="footer-left">
+        <div className="logo-mark small">IC</div>
+        <span>ImobiContract</span>
+      </div>
+      <div className="footer-right">
+        ImobiContract — ferramenta para corretores e imobiliárias. Este sistema não substitui um parecer jurídico formal.
+      </div>
     </div>
-    <div className="footer-right">© 2025 ImobiContract. Todos os direitos reservados.</div>
   </footer>
 );
 

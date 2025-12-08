@@ -7,22 +7,36 @@ import notificationRoutes from './api/routes/notifications';
 import inspectionRoutes from './api/routes/inspections';
 import dashboardRoutes from './api/routes/dashboard';
 import inspectionsAnalyzeRoutes from './api/routes/inspectionsAnalyze';
+import inspectionReportPdfRoutes from './api/routes/inspectionReportPdf';
 import billingRoutes from './api/routes/billing';
+import tenantRoutes from './api/routes/tenants';
+import landlordRoutes from './api/routes/landlords';
+import appSettingsRoutes from './api/routes/appSettings';
+import { env } from './config/env';
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 
-app.use(cors());
-app.use(express.json());
+const allowedOrigins = [env.frontendBaseUrl].filter(Boolean);
+app.use(
+  cors({
+    origin: allowedOrigins,
+  })
+);
+app.use(express.json({ limit: '2mb' }));
 
 app.use(contractRoutes);
 app.use(notificationRoutes);
 app.use(inspectionRoutes);
 app.use(dashboardRoutes);
 app.use(inspectionsAnalyzeRoutes);
+app.use(inspectionReportPdfRoutes);
 app.use(billingRoutes);
+app.use(tenantRoutes);
+app.use(landlordRoutes);
+app.use(appSettingsRoutes);
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });

@@ -1,23 +1,58 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import './App.css';
-import Sidebar from './components/Sidebar';
 import Dashboard from './pages/Dashboard';
 import Contracts from './pages/Contracts';
 import Notifications from './pages/Notifications';
 import Inspections from './pages/Inspections';
 import Mentor from './pages/Mentor';
+import Tenants from './pages/Tenants';
+import Landlords from './pages/Landlords';
+import Settings from './pages/Settings';
 import { getSubscriptionStatus } from './lib/api';
+import DashboardLayout from './components/layout/DashboardLayout';
 
-export type Page = 'dashboard' | 'contracts' | 'notifications' | 'inspections' | 'mentor';
+export type Page =
+  | 'dashboard'
+  | 'contracts'
+  | 'notifications'
+  | 'inspections'
+  | 'mentor'
+  | 'tenants'
+  | 'landlords'
+  | 'subscription'
+  | 'settings';
 
-const ShellApp = () => {
-  const [activePage, setActivePage] = useState<Page>('dashboard');
+const pathMap: Record<Page, string> = {
+  dashboard: '/app',
+  contracts: '/app/contratos',
+  tenants: '/app/inquilinos',
+  landlords: '/app/locadores',
+  notifications: '/app/notificacoes',
+  inspections: '/app/vistorias',
+  mentor: '/app/mentor',
+  subscription: '/app/assinatura',
+  settings: '/app/configuracoes',
+};
+
+const ShellApp = ({ initialPage = 'dashboard' as Page }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [activePage, setActivePage] = useState<Page>(initialPage);
   const [subStatus, setSubStatus] = useState<{ loading: boolean; active?: boolean; planId?: string }>({
     loading: false,
   });
+  const userEmail = useMemo(() => localStorage.getItem('imobi_email') || 'leonardo@exemplo.com', []);
 
   useEffect(() => {
-    const email = localStorage.getItem('imobi_email');
+    const match = Object.entries(pathMap).find(([, path]) => location.pathname.startsWith(path));
+    if (match) {
+      setActivePage(match[0] as Page);
+    }
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const email = userEmail;
     if (!email) return;
     const load = async () => {
       setSubStatus((p) => ({ ...p, loading: true }));
@@ -31,32 +66,76 @@ const ShellApp = () => {
     load();
   }, []);
 
-  return (
-    <div className="app">
-      <Sidebar activePage={activePage} onSelect={setActivePage} />
-      <main className="content">
-        {!subStatus.loading && subStatus.active === false && (
-          <div className="card" style={{ background: '#fff7ed', borderColor: '#fdba74', color: '#9a3412' }}>
-            <strong>Assinatura não ativa.</strong>{' '}
-            <span>
-              Conclua o pagamento do plano para continuar usando sem limitações.{' '}
-              <button
-                className="btn ghost"
-                style={{ marginLeft: 8 }}
-                onClick={() => (window.location.href = '/')}
-              >
-                Assinar agora
-              </button>
-            </span>
+  const renderPage = () => {
+    switch (activePage) {
+      case 'dashboard':
+        return <Dashboard onNavigate={setActivePage} subscriptionStatus={subStatus} />;
+      case 'contracts':
+        return <Contracts />;
+      case 'tenants':
+        return <Tenants />;
+      case 'landlords':
+        return <Landlords />;
+      case 'notifications':
+        return <Notifications />;
+      case 'inspections':
+        return <Inspections />;
+      case 'mentor':
+        return <Mentor />;
+      case 'subscription':
+        return (
+          <div className="card">
+            <h2>Assinatura</h2>
+            <p className="subtitle">Gerencie sua assinatura e pagamentos.</p>
+            <button className="btn primary" onClick={() => (window.location.href = '/')}>
+              Assinar agora
+            </button>
           </div>
-        )}
-        {activePage === 'dashboard' && <Dashboard onNavigate={setActivePage} />}
-        {activePage === 'contracts' && <Contracts />}
-        {activePage === 'notifications' && <Notifications />}
-        {activePage === 'inspections' && <Inspections />}
-        {activePage === 'mentor' && <Mentor />}
-      </main>
-    </div>
+        );
+      case 'settings':
+        return <Settings />;
+      default:
+        return null;
+    }
+  };
+
+  const titleMap: Record<Page, string> = {
+    dashboard: 'Dashboard',
+    contracts: 'Contratos',
+    tenants: 'Inquilinos',
+    landlords: 'Locadores',
+    notifications: 'Notificações',
+    inspections: 'Vistorias',
+    mentor: 'Mentor Jurídico',
+    subscription: 'Assinatura',
+    settings: 'Configurações',
+  };
+
+  return (
+    <DashboardLayout
+      title={titleMap[activePage]}
+      activePage={activePage}
+      onNavigate={(page) => {
+        setActivePage(page);
+        const path = pathMap[page];
+        if (path) navigate(path);
+      }}
+      userEmail={userEmail}
+      subscriptionStatus={subStatus}
+    >
+      {!subStatus.loading && subStatus.active === false && (
+        <div className="card alert-warning">
+          <strong>Sua assinatura do Imobi Contract não está ativa.</strong>
+          <p className="subtitle" style={{ color: '#9a3412' }}>
+            Algumas funcionalidades podem ficar limitadas até a confirmação do pagamento.
+          </p>
+          <button className="btn ghost" onClick={() => (window.location.href = '/')}>
+            Assinar agora
+          </button>
+        </div>
+      )}
+      {renderPage()}
+    </DashboardLayout>
   );
 };
 

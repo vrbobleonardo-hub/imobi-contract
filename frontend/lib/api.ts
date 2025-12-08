@@ -7,7 +7,7 @@ export type Contract = {
   status: string;
 };
 
-const API_BASE = 'http://localhost:4000';
+const API_BASE = (import.meta as any).env?.VITE_API_BASE_URL ?? 'http://localhost:4000';
 
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {

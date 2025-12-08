@@ -10,16 +10,47 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id             Int            @id @default(autoincrement())
+  email          String         @unique
+  name           String?
+  password       String?
+  inspections    Inspection[]
+  contracts      Contract[]
+  notifications  Notification[]
+  properties     Property[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
 model Contract {
-  id        String   @id @default(cuid())
-  titulo    String
-  endereco  String
-  tipo      String
-  status    String
-  criadoEm  DateTime @default(now())
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  tenantId  String? // pensado para multi-tenant futuro
+  id                  String   @id @default(cuid())
+  titulo              String
+  endereco            String
+  tipo                String
+  status              String
+  criadoEm            DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  user                User     @relation(fields: [userId], references: [id])
+  userId              Int
+  tenantId            String? // pensado para multi-tenant futuro (multi-org)
+  property            String?
+  startDate           DateTime
+  endDate             DateTime
+  rentValue           Int
+  condoValue          Int      @default(0)
+  iptuValue           Int      @default(0)
+  depositValue        Int      @default(0)
+  dueDay              Int
+  city                String
+  state               String
+  fullAddress         String
+  propertyDescription String?
+  generatedText       String?
+  contractLandlords   ContractLandlord[]
+  contractTenants     ContractTenant[]
+  inspections         Inspection[]
 }
 
 model Notification {
@@ -32,20 +63,28 @@ model Notification {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   tenantId     String?
+  user         User     @relation(fields: [userId], references: [id])
+  userId       Int
 }
 
 model Inspection {
-  id            Int      @id @default(autoincrement())
-  endereco      String
-  tipo          String
-  status        String
-  data          DateTime @default(now())
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  tenantId      String?
-  createdFromAi Boolean  @default(false)
-  aiSummary     String?
-  aiJson        String?
+  id             Int      @id @default(autoincrement())
+  endereco       String
+  tipo           String
+  status         String
+  data           DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  tenantId       String?
+  tenantRecordId String?
+  contractId     String?
+  createdFromAi  Boolean  @default(false)
+  aiSummary      String?
+  aiJson         String?
+  user           User     @relation(fields: [userId], references: [id])
+  userId         Int
+  tenant         Tenant?   @relation(fields: [tenantRecordId], references: [id])
+  contract       Contract? @relation(fields: [contractId], references: [id])
 }
 
 model Subscription {
@@ -64,4 +103,134 @@ model Subscription {
   @@index([email])
   @@index([planId, status])
   @@unique([mpPaymentId])
+}
+
+model Tenant {
+  id            String         @id @default(cuid())
+  fullName      String
+  cpf           String         @unique
+  rg            String
+  rgIssuer      String
+  nationality   String
+  profession    String
+  /// Valores esperados: SOLTEIRO, CASADO, UNIAO_ESTAVEL, DIVORCIADO, VIUVO
+  maritalStatus String
+  /// Valores esperados: COMUNHAO_PARCIAL, COMUNHAO_TOTAL, SEPARACAO_TOTAL, OUTRO
+  maritalRegime String?
+  spouseName    String?
+  spouseCpf     String?
+  spouseRg      String?
+  isUnionStable Boolean?
+  address       String
+  email         String?
+  phone         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  deletedAt     DateTime?
+  contracts     ContractTenant[]
+  inspections   Inspection[]
+  user          User           @relation(fields: [userId], references: [id])
+  userId        Int
+
+  @@index([fullName])
+  @@index([email])
+}
+
+model Landlord {
+  id            String         @id @default(cuid())
+  fullName      String
+  cpf           String         @unique
+  rg            String
+  rgIssuer      String
+  nationality   String
+  profession    String
+  /// Valores esperados: SOLTEIRO, CASADO, UNIAO_ESTAVEL, DIVORCIADO, VIUVO
+  maritalStatus String
+  /// Valores esperados: COMUNHAO_PARCIAL, COMUNHAO_TOTAL, SEPARACAO_TOTAL, OUTRO
+  maritalRegime String?
+  spouseName    String?
+  spouseCpf     String?
+  spouseRg      String?
+  isUnionStable Boolean?
+  address       String
+  email         String?
+  phone         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  deletedAt     DateTime?
+  contracts     ContractLandlord[]
+  user          User           @relation(fields: [userId], references: [id])
+  userId        Int
+
+  @@index([fullName])
+  @@index([email])
+}
+
+model ContractLandlord {
+  contractId String
+  landlordId String
+  contract   Contract @relation(fields: [contractId], references: [id])
+  landlord   Landlord @relation(fields: [landlordId], references: [id])
+
+  @@id([contractId, landlordId])
+}
+
+model ContractTenant {
+  contractId String
+  tenantId   String
+  contract   Contract @relation(fields: [contractId], references: [id])
+  tenant     Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@id([contractId, tenantId])
+}
+
+model AppSettings {
+  id                        Int      @id @default(1)
+  singleton                 Boolean  @default(true)
+  officeName                String?
+  legalName                 String?
+  cnpj                      String?
+  creci                     String?
+  officeAddress             String?
+  officePhone               String?
+  officeEmail               String?
+  logoUrl                   String?
+  defaultContractTermMonths Int?
+  defaultReajusteIndex      String?
+  defaultMultaTipo          String?
+  defaultNoticeDays         Int?
+  defaultForum              String?
+  defaultLaudoCity          String?
+  defaultLaudoState         String?
+  laudoHeaderText           String?
+  laudoFooterText           String?
+  notifyBeforeDueDays       Int?
+  notifyByEmail             Boolean  @default(true)
+  notifyByWhatsApp          Boolean  @default(false)
+  emailFromName             String?
+  emailFromAddress          String?
+  mpIntegrated              Boolean  @default(false)
+  govBrSignaturePlanned     Boolean  @default(true)
+  allowMultiSession         Boolean  @default(true)
+  twoFactorPlanned          Boolean  @default(false)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+}
+
+model Property {
+  id              Int      @id @default(autoincrement())
+  title           String
+  address         String
+  city            String
+  state           String?
+  zipCode         String?
+  type            String?
+  status          String?
+  landlordName    String?
+  landlordContact String?
+  notes           String?
+  user            User     @relation(fields: [userId], references: [id])
+  userId          Int
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }

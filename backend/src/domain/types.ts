@@ -1,3 +1,14 @@
+export type MaritalStatus = 'SOLTEIRO' | 'CASADO' | 'UNIAO_ESTAVEL' | 'DIVORCIADO' | 'VIUVO';
+export type MaritalRegime = 'COMUNHAO_PARCIAL' | 'COMUNHAO_TOTAL' | 'SEPARACAO_TOTAL' | 'OUTRO';
+
+export type PersonSummary = {
+  id: string;
+  fullName: string;
+  cpf: string;
+  email?: string | null;
+  phone?: string | null;
+};
+
 export type Contract = {
   id: string;
   titulo: string;
@@ -5,6 +16,20 @@ export type Contract = {
   tipo: string;
   status: string;
   criadoEm: string;
+  startDate?: string;
+  endDate?: string;
+  rentValue?: number;
+  condoValue?: number;
+  iptuValue?: number;
+  depositValue?: number;
+  dueDay?: number;
+  city?: string;
+  state?: string;
+  fullAddress?: string;
+  propertyDescription?: string | null;
+  generatedText?: string | null;
+  landlords?: PersonSummary[];
+  tenants?: PersonSummary[];
 };
 
 export type Notification = {
@@ -24,7 +49,9 @@ export type Inspection = {
   data: string;
   createdFromAi?: boolean;
   aiSummary?: string | null;
-  aiJson?: string | null;
+  aiJson?: any;
+  contractId?: string | null;
+  tenantRecordId?: string | null;
 };
 
 export type Subscription = {

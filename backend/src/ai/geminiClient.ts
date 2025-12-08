@@ -24,8 +24,56 @@ export type InspectionVisionOutput = {
   source: 'gemini' | 'fallback';
   laudoGeral: string;
   fotos: InspectionPhotoAnalysis[];
+  header?: any;
+  resumoGeral?: string;
+  ambientes?: any[];
   debugReason?: string;
 };
+
+// Novo contrato de laudo rico usado pelo frontend e pelo PDF.
+// Bug: o parser estava rígido (exigia laudoGeral e fotos) e descartava as respostas novas
+// que trazem resumoGeral/ambientes/fotos com campos diferentes. Agora normalizamos tudo.
+export interface AiInspectionReport {
+  header?: {
+    tipoVistoria?: string;
+    data?: string;
+    cidadeUf?: string;
+    enderecoImovel?: string;
+    locadores?: string[];
+    locatarios?: string[];
+    objetoVistoria?: string;
+    resumo?: string;
+  };
+  resumoGeral?: string;
+  ambientes?: Array<{
+    ambiente?: string;
+    resumoAmbiente?: string;
+    itens?: Array<{
+      item?: string;
+      estadoGeral?: string;
+      haDanos?: boolean;
+      severidade?: string;
+      descricaoDanos?: string;
+      possiveisCausas?: string;
+      riscosSeNaoTratar?: string;
+      acaoRecomendada?: string;
+    }>;
+  }>;
+  fotos?: Array<{
+    fotoId?: string;
+    fileName?: string;
+    fileUrl?: string;
+    ambiente?: string;
+    itemRelacionado?: string;
+    resumoCurto?: string;
+    severidade?: string;
+    descricaoDanos?: string;
+    possiveisCausas?: string;
+    riscosSeNaoTratar?: string;
+    acaoRecomendada?: string;
+    previewDataUrl?: string;
+  }>;
+}
 
 export class MissingGoogleKeyError extends Error {
   constructor() {
@@ -83,8 +131,9 @@ Reforce segurança jurídica e lembre que um advogado deve revisar antes de uso 
 const SYSTEM_PROMPT_INSPECTION = `
 Você é um perito de vistorias imobiliárias (locação no Brasil), com foco técnico (não jurídico).
 - Analise fotos de vistoria de entrada, saída ou cautelar.
+- Sempre descreva o ambiente/móvel de forma neutra, mesmo quando não houver danos.
 - Identifique danos visíveis: pintura, piso, azulejos, portas, janelas, vidros, armários, hidráulica aparente, elétrica aparente, infiltração, mofo, rachaduras, riscos, amassados, ferrugem.
-- Classifique severidade como "leve", "moderado" ou "grave".
+- Classifique severidade como "sem_danos", "leve", "moderado" ou "grave".
 - Recomende ações práticas: pintar, trocar peça, revisar elétrica/hidráulica, secar e tratar mofo, substituir componente, solicitar vistoria presencial.
 - Seja conservador: use "aparente" ou "indício de" quando não houver certeza e recomende verificação presencial.
 - Responda SEMPRE em português do Brasil, em JSON estrito no formato solicitado.
@@ -200,15 +249,17 @@ export async function analyzeInspectionImagesWithGemini(params: {
   endereco: string;
   tipo: string;
   observacoes?: string;
+  metadata?: {
+    locadores?: string[];
+    locatarios?: string[];
+    cidadeUf?: string;
+    tipoVistoria?: string;
+    objetoVistoria?: string;
+  };
   images: InspectionImageInput[];
 }): Promise<InspectionVisionOutput> {
   if (!genAI || !API_KEY) {
-    return {
-      source: 'fallback',
-      laudoGeral: 'Não foi possível analisar as fotos agora (chave de IA não configurada).',
-      fotos: [],
-      debugReason: 'MISSING_API_KEY',
-    };
+    throw new MissingGoogleKeyError();
   }
 
   const model = genAI.getGenerativeModel({ model: VISION_MODEL_ID });
@@ -222,31 +273,57 @@ Dados da vistoria:
 - Endereço: ${params.endereco}
 - Tipo de vistoria: ${params.tipo}
 - Observações gerais: ${params.observacoes || 'Nenhuma'}
+- Locadores: ${(params.metadata?.locadores || ['não informado']).join(', ')}
+- Locatários: ${(params.metadata?.locatarios || ['não informado']).join(', ')}
+- Cidade/UF: ${params.metadata?.cidadeUf || 'não informada'}
+- Tipo de vistoria (entrada/saída): ${params.metadata?.tipoVistoria || 'não informado'}
+- Objeto da vistoria: ${params.metadata?.objetoVistoria || 'não informado'}
 
-Analise as fotos a seguir. Para cada foto, identifique:
-- Ambiente
-- Danos visíveis (tipo, severidade, descrição)
-- Ação recomendada.
-
-Responda APENAS com um JSON válido neste formato:
+Analise as fotos a seguir e produza um LAUDO rico. Responda APENAS com JSON neste formato:
 {
-  "laudoGeral": "string",
+  "header": {
+    "tipoVistoria": "ENTRADA|SAIDA|VISTORIA_AVULSA",
+    "data": "string",
+    "cidadeUf": "string",
+    "enderecoImovel": "string",
+    "locadores": ["string"],
+    "locatarios": ["string"],
+    "objetoVistoria": "string"
+  },
+  "resumoGeral": "2 a 3 parágrafos detalhando estado geral, pontos críticos e recomendações",
+  "ambientes": [
+    {
+      "ambiente": "Sala|Cozinha|Quarto 1|Banheiro social|Área de serviço|etc",
+      "resumoAmbiente": "parágrafo descrevendo acabamentos, iluminação, conservação",
+      "itens": [
+        {
+          "item": "Armário|Piso|Paredes|Teto|Porta|Janela|Bancada|Louça sanitária|Metais|etc",
+          "estadoGeral": "descrição neutra e detalhada, mesmo sem danos",
+          "haDanos": true|false,
+          "severidade": "sem_danos|leve|moderado|grave",
+          "descricaoDanos": "detalhes do dano se existir",
+          "possiveisCausas": "causas prováveis",
+          "riscosSeNaoTratar": "o que pode acontecer se não corrigir",
+          "acaoRecomendada": "passo a passo curto do reparo/prioridade"
+        }
+      ]
+    }
+  ],
   "fotos": [
     {
       "fotoId": "string",
       "ambiente": "string",
-      "descricao": "string",
-      "danos": [
-        {
-          "tipo": "string",
-          "severidade": "leve|moderado|grave",
-          "descricao": "string",
-          "acaoRecomendada": "string"
-        }
-      ]
+      "itemRelacionado": "string opcional",
+      "resumoCurto": "1-2 frases sobre o que a foto mostra",
+      "severidade": "sem_danos|leve|moderado|grave",
+      "descricaoDanos": "se houver",
+      "possiveisCausas": "se houver",
+      "riscosSeNaoTratar": "se houver",
+      "acaoRecomendada": "se houver"
     }
   ]
 }
+Regras: sempre descreva o ambiente mesmo sem dano; use textos técnicos e detalhados, estruturados nos campos (não junte tudo em um bloco único).
 `,
     },
   ];
@@ -272,46 +349,77 @@ Responda APENAS com um JSON válido neste formato:
       throw new Error('EMPTY_GEMINI_RESPONSE');
     }
 
-    let parsed: any;
+    let parsed: AiInspectionReport;
     try {
-      const firstBrace = rawText.indexOf('{');
-      const lastBrace = rawText.lastIndexOf('}');
-      const jsonSlice =
-        firstBrace !== -1 && lastBrace !== -1 ? rawText.slice(firstBrace, lastBrace + 1) : rawText;
-      parsed = JSON.parse(jsonSlice);
+      parsed = extractJson(rawText) as AiInspectionReport;
     } catch (error) {
       console.error('[Gemini Vision] Erro ao parsear JSON:', error);
-      return {
-        source: 'fallback',
-        laudoGeral: 'Não foi possível interpretar a resposta da IA para esta vistoria.',
-        fotos: [],
-        debugReason: 'JSON_PARSE_ERROR',
-      };
+      throw new Error('AI_JSON_PARSE_ERROR');
     }
 
-    if (!parsed || typeof parsed !== 'object' || !parsed.laudoGeral || !Array.isArray(parsed.fotos)) {
+    if (!parsed || typeof parsed !== 'object') {
       console.error('[Gemini Vision] Resposta fora do formato esperado:', parsed);
-      return {
-        source: 'fallback',
-        laudoGeral: 'Resposta da IA fora do formato esperado.',
-        fotos: [],
-        debugReason: 'INVALID_SHAPE',
-      };
+      throw new Error('AI_INVALID_SHAPE');
     }
+
+    const imageLookup = params.images.reduce<Record<string, InspectionImageInput>>((acc, img) => {
+      acc[img.fotoId] = img;
+      return acc;
+    }, {});
+
+    const fotosRaw = Array.isArray(parsed.fotos)
+      ? parsed.fotos
+      : Array.isArray((parsed as any).photos)
+      ? (parsed as any).photos
+      : [];
+
+    const normalizedFotos = fotosRaw.map((foto: any, idx: number) => {
+      const originalImage = imageLookup[foto.fotoId] || params.images[idx];
+      const previewDataUrl =
+        foto.previewDataUrl ||
+        (originalImage ? `data:${originalImage.mimeType};base64,${originalImage.base64}` : undefined);
+      const severidade = foto.severidade || (foto.danos && foto.danos[0]?.severidade) || 'sem_danos';
+      const danoPrincipal =
+        (Array.isArray(foto.danos) && foto.danos.length && foto.danos[0]) || foto.principalDano || null;
+      return {
+        fotoId: foto.fotoId || originalImage?.fotoId || `foto-${idx + 1}`,
+        fileName: originalImage?.fotoId || `foto-${idx + 1}`,
+        fileUrl: foto.fileUrl || previewDataUrl,
+        ambiente: foto.ambiente || originalImage?.ambiente || 'Ambiente',
+        itemRelacionado: foto.itemRelacionado || null,
+        resumoCurto: foto.resumoCurto || foto.descricaoAmbiente || foto.descricao || 'Ambiente sem descrição detalhada.',
+        descricaoDanos: foto.descricaoDanos || danoPrincipal?.descricao || null,
+        possiveisCausas: foto.possiveisCausas || null,
+        riscosSeNaoTratar: foto.riscosSeNaoTratar || null,
+        acaoRecomendada: foto.acaoRecomendada || danoPrincipal?.acaoRecomendada || null,
+        severidade,
+        previewDataUrl,
+      };
+    });
+
+    const header = parsed.header || {
+      tipoVistoria: params.metadata?.tipoVistoria || 'VISTORIA_AVULSA',
+      data: new Date().toISOString(),
+      cidadeUf: params.metadata?.cidadeUf || 'não informada',
+      enderecoImovel: params.endereco,
+      locadores: params.metadata?.locadores || ['não informado'],
+      locatarios: params.metadata?.locatarios || ['não informado'],
+      objetoVistoria: params.metadata?.objetoVistoria || params.endereco,
+    };
+
+    const laudoText = parsed.resumoGeral || (parsed as any).laudoGeral || parsed.header?.resumo || parsed.ambientes?.[0]?.resumoAmbiente;
 
     return {
       source: 'gemini',
-      laudoGeral: parsed.laudoGeral || 'Análise automática da vistoria.',
-      fotos: parsed.fotos || [],
+      laudoGeral: laudoText || 'Análise automática da vistoria.',
+      resumoGeral: parsed.resumoGeral || (parsed as any).laudoGeral || laudoText,
+      header,
+      ambientes: Array.isArray(parsed.ambientes) ? parsed.ambientes : [],
+      fotos: normalizedFotos,
     };
   } catch (err) {
     const reason = (err as Error)?.message || 'UNKNOWN_ERROR';
     console.error('[Gemini vision] erro:', reason);
-    return {
-      source: 'fallback',
-      laudoGeral: 'Não foi possível analisar as fotos agora. Tente novamente.',
-      fotos: [],
-      debugReason: `GEMINI_ERROR: ${reason}`,
-    };
+    throw err;
   }
 }
